@@ -1,0 +1,1429 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Intuit × Twilio — Group Conversation Orchestration</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: #11151c;
+    --panel-2: #161b24;
+    --stroke: #232935;
+    --stroke-2: #2c3444;
+    --text: #e6e9ef;
+    --muted: #8b93a5;
+    --muted-2: #6b7386;
+    --accent: #f22f46;         /* Twilio red */
+    --accent-2: #ff5a6a;
+    --field: #3b82f6;          /* Field tech blue */
+    --ai:    #10b981;          /* AI green */
+    --admin: #f59e0b;          /* Admin amber */
+    --v2:    #f22f46;          /* Conversations v2 */
+    --v1:    #d13755;          /* Conversations v1 */
+    --backend: #6366f1;        /* Intuit backend */
+    --sms-in: #2a2f3a;
+    --sms-out: #2b7cff;
+    --code-bg: #0d1017;
+    --code-str: #c3e88d;
+    --code-key: #f78c6c;
+    --code-num: #82aaff;
+    --code-punc: #b0b6c6;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: auto auto 1fr auto;
+    min-height: 100vh;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 20px 24px 24px;
+    gap: 16px;
+  }
+
+  /* Top action bar: owner + controls + jumps, with step info as second row */
+  .action-bar {
+    display: grid;
+    grid-template-columns: minmax(260px, auto) auto 1fr;
+    grid-template-rows: auto auto;
+    align-items: center;
+    gap: 14px 20px;
+    padding: 12px 16px 14px;
+    background: var(--panel);
+    border: 1px solid var(--stroke);
+    border-radius: 12px;
+  }
+  .action-owner {
+    display: flex; align-items: center; gap: 12px;
+    padding-right: 20px;
+    border-right: 1px solid var(--stroke);
+  }
+  .action-owner .owner-avatar { width: 42px; height: 42px; font-size: 15px; }
+  .action-owner .owner-name { font-size: 14px; }
+  .action-owner .owner-role { font-size: 11px; }
+  .step-and-api {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--stroke);
+    padding-top: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .step-info { min-width: 0; }
+  .step-info .step-badges {
+    display: flex; gap: 8px; flex-wrap: wrap;
+    margin-top: 10px;
+  }
+  .api-info {
+    min-width: 0;
+    border-left: 1px solid var(--stroke);
+    padding-left: 20px;
+  }
+  .api-info .payload { max-height: 260px; }
+
+  @media (max-width: 1100px) {
+    .action-bar { grid-template-columns: 1fr; }
+    .action-owner { border-right: none; border-bottom: 1px solid var(--stroke); padding-right: 0; padding-bottom: 12px; }
+    .step-and-api { grid-template-columns: 1fr; }
+    .api-info { border-left: none; border-top: 1px solid var(--stroke); padding-left: 0; padding-top: 12px; }
+  }
+
+  header.top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 4px 0 12px;
+    border-bottom: 1px solid var(--stroke);
+  }
+  header.top h1 {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: 0.01em;
+    color: var(--text);
+  }
+  header.top h1 .accent { color: var(--accent); }
+  header.top h1 .sub {
+    color: var(--muted);
+    font-weight: 400;
+    margin-left: 10px;
+    font-size: 13px;
+  }
+  .progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .reset-btn {
+    background: transparent;
+    border: 1px solid var(--stroke-2);
+    color: var(--muted);
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .reset-btn:hover { color: var(--text); border-color: var(--accent); }
+
+  main.stage {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 16px;
+    min-height: 0;
+  }
+
+  /* -------- Phone -------- */
+  .phone-wrap {
+    background: var(--panel);
+    border: 1px solid var(--stroke);
+    border-radius: 14px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .phone-label {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .phone {
+    width: 260px;
+    height: 540px;
+    background: #05070b;
+    border-radius: 36px;
+    border: 3px solid #1a1e28;
+    box-shadow: inset 0 0 0 1px #262c39, 0 20px 40px -20px rgba(0,0,0,0.7);
+    padding: 8px;
+    position: relative;
+    overflow: hidden;
+  }
+  .notch {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    width: 90px; height: 22px; background: #05070b; border-radius: 0 0 14px 14px;
+    z-index: 5;
+  }
+  .screen {
+    background: #0a0d13;
+    height: 100%;
+    border-radius: 28px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+  .status-bar {
+    height: 28px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding: 0 22px 4px;
+    font-size: 11px;
+    color: #d7dbe4;
+    font-weight: 600;
+  }
+  .sms-header {
+    padding: 8px 12px 10px;
+    text-align: center;
+    border-bottom: 1px solid #1a1e28;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .sms-header .contact {
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  .avatars-row {
+    display: flex; justify-content: center;
+    margin-bottom: 4px;
+  }
+  .avatar-mini {
+    width: 30px; height: 30px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 700; font-size: 12px;
+    border: 2px solid #0a0d13;
+    margin-left: -8px;
+  }
+  .avatar-mini:first-child { margin-left: 0; }
+  .thread {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 10px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    scroll-behavior: smooth;
+  }
+  .thread::-webkit-scrollbar { width: 4px; }
+  .thread::-webkit-scrollbar-thumb { background: #2a2f3a; border-radius: 2px; }
+  .timestamp {
+    text-align: center;
+    font-size: 10px;
+    color: var(--muted);
+    padding: 8px 0 4px;
+  }
+  .timestamp .who { color: #a4abbc; font-weight: 600; }
+  .msg {
+    max-width: 78%;
+    padding: 7px 11px;
+    border-radius: 16px;
+    font-size: 13px;
+    line-height: 1.35;
+    word-wrap: break-word;
+    opacity: 0;
+    transform: translateY(4px);
+    animation: pop 220ms ease forwards;
+  }
+  @keyframes pop {
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .msg.in {
+    align-self: flex-start;
+    background: var(--sms-in);
+    color: var(--text);
+    border-bottom-left-radius: 5px;
+  }
+  .msg.out {
+    align-self: flex-end;
+    background: var(--sms-out);
+    color: #fff;
+    border-bottom-right-radius: 5px;
+  }
+  .msg .sender {
+    display: block;
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 2px;
+    font-weight: 600;
+  }
+  .msg.pending {
+    opacity: 0.35;
+    filter: grayscale(0.6);
+    border: 1px dashed var(--stroke-2);
+    background: transparent;
+    color: var(--muted);
+  }
+  .home-indicator {
+    position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%);
+    width: 100px; height: 4px; border-radius: 2px; background: #40465a;
+  }
+
+  /* -------- Right column: sequence diagram -------- */
+  .diagram-wrap {
+    background: var(--panel);
+    border: 1px solid var(--stroke);
+    border-radius: 14px;
+    display: grid;
+    grid-template-rows: 1fr;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .diagram-scroll {
+    overflow: auto;
+    padding: 8px 8px 8px 8px;
+  }
+  .diagram-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+  .diagram-scroll::-webkit-scrollbar-thumb { background: #262c39; border-radius: 4px; }
+  svg.seq { display: block; }
+
+  /* -------- Details panel -------- */
+  .details {
+    border-top: 1px solid var(--stroke);
+    background: var(--panel-2);
+    padding: 14px 18px 16px;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+    min-height: 140px;
+  }
+  .detail-block { min-width: 0; }
+  .detail-label {
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .owner-row {
+    display: flex; align-items: center; gap: 10px;
+  }
+  .owner-avatar {
+    width: 38px; height: 38px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 700; font-size: 14px;
+    flex: none;
+  }
+  .owner-name { font-weight: 600; color: var(--text); }
+  .owner-role { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .step-title { font-size: 15px; font-weight: 600; margin: 8px 0 6px; color: var(--text); }
+  .step-desc { font-size: 13px; color: #c8cddb; }
+
+  .kv-row { display: flex; gap: 8px; font-size: 12px; margin-top: 6px; }
+  .kv-row .k { color: var(--muted); min-width: 70px; }
+  .kv-row .v { color: var(--text); }
+  .badge {
+    display: inline-flex; align-items: center;
+    padding: 2px 7px; border-radius: 4px;
+    font-size: 11px; font-weight: 600;
+    border: 1px solid var(--stroke-2);
+  }
+  .badge.v2 { color: #ffd0d5; border-color: rgba(242,47,70,0.6); background: rgba(242,47,70,0.12); }
+  .badge.v1 { color: #ffc9d1; border-color: rgba(209,55,85,0.6); background: rgba(209,55,85,0.10); }
+  .badge.channel { color: var(--muted); border-color: var(--stroke-2); }
+  .badge.method-post { color: #ffe5b4; border-color: rgba(245,158,11,0.6); background: rgba(245,158,11,0.10); }
+  .badge.method-get  { color: #c3e88d; border-color: rgba(16,185,129,0.6); background: rgba(16,185,129,0.10); }
+  .badge.method-webhook { color: #d8caff; border-color: rgba(139,92,246,0.6); background: rgba(139,92,246,0.10); }
+  .badge.method-sms { color: #b8dcff; border-color: rgba(59,130,246,0.6); background: rgba(59,130,246,0.10); }
+
+  .api-endpoint {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12.5px;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--stroke);
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-top: 6px;
+    word-break: break-all;
+  }
+  .api-endpoint .method { color: var(--code-key); margin-right: 8px; font-weight: 700; }
+  .payload {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11.5px;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--stroke);
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-top: 6px;
+    white-space: pre;
+    overflow-x: auto;
+    line-height: 1.5;
+  }
+  .payload .k { color: var(--code-key); }
+  .payload .s { color: var(--code-str); }
+  .payload .n { color: var(--code-num); }
+  .payload .p { color: var(--code-punc); }
+
+  /* -------- Controls -------- */
+  .controls-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px 16px;
+    background: var(--panel);
+    border: 1px solid var(--stroke);
+    border-radius: 12px;
+  }
+  .controls {
+    display: flex; gap: 8px; align-items: center;
+  }
+  .ctrl {
+    background: var(--panel-2);
+    border: 1px solid var(--stroke-2);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .ctrl:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-2); }
+  .ctrl:disabled { opacity: 0.4; cursor: not-allowed; }
+  .ctrl.play { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .ctrl.play:hover { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
+
+  .jumps {
+    display: flex; gap: 6px; flex-wrap: wrap;
+  }
+  .jump {
+    background: transparent;
+    border: 1px solid var(--stroke-2);
+    color: var(--muted);
+    padding: 5px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .jump:hover { color: var(--text); border-color: var(--accent); }
+  .jump.active {
+    color: #fff;
+    background: rgba(242,47,70,0.15);
+    border-color: var(--accent);
+  }
+
+  /* -------- Legend -------- */
+  .legend {
+    display: flex; gap: 14px; flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .legend .item { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+  /* SVG styles */
+  .lane-line { stroke: var(--stroke); stroke-width: 1; stroke-dasharray: 3 4; }
+  .lane-header {
+    fill: var(--panel-2);
+    stroke: var(--stroke);
+  }
+  .lane-title {
+    fill: var(--text);
+    font: 600 12px -apple-system, BlinkMacSystemFont, sans-serif;
+    text-anchor: middle;
+  }
+  .lane-sub {
+    fill: var(--muted);
+    font: 500 10px -apple-system, BlinkMacSystemFont, sans-serif;
+    text-anchor: middle;
+  }
+  .arrow-line {
+    stroke-width: 1.6;
+    fill: none;
+    opacity: 0.25;
+    transition: opacity 180ms ease, stroke-width 180ms ease;
+  }
+  .arrow-line.done { opacity: 0.75; }
+  .arrow-line.active {
+    opacity: 1;
+    stroke-width: 2.4;
+  }
+  .arrow-label {
+    font: 500 11px ui-monospace, "SF Mono", Menlo, monospace;
+    fill: var(--muted);
+    opacity: 0.35;
+    transition: opacity 180ms ease, fill 180ms ease;
+    pointer-events: none;
+  }
+  .arrow-label.done { opacity: 0.85; fill: #c8cddb; }
+  .arrow-label.active { opacity: 1; fill: var(--text); font-weight: 600; }
+  .step-num-circle {
+    fill: var(--panel-2);
+    stroke: var(--stroke-2);
+    stroke-width: 1;
+    transition: fill 180ms ease, stroke 180ms ease;
+  }
+  .step-num-circle.done { fill: rgba(242,47,70,0.15); stroke: rgba(242,47,70,0.5); }
+  .step-num-circle.active { fill: var(--accent); stroke: var(--accent); }
+  .step-num-text {
+    font: 700 10px -apple-system, BlinkMacSystemFont, sans-serif;
+    fill: var(--muted);
+    text-anchor: middle;
+    dominant-baseline: central;
+    transition: fill 180ms ease;
+  }
+  .step-num-text.done { fill: var(--accent-2); }
+  .step-num-text.active { fill: #fff; }
+  .msg-header {
+    font: 700 11px -apple-system, BlinkMacSystemFont, sans-serif;
+    fill: var(--muted);
+    text-anchor: start;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .msg-header.done { fill: #c8cddb; }
+  .msg-header.active { fill: var(--accent-2); }
+  .msg-divider {
+    stroke: var(--stroke);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+    opacity: 0.5;
+  }
+
+  @media (max-width: 1100px) {
+    main.stage { grid-template-columns: 1fr; }
+    .details { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="top">
+    <h1>
+      Intuit <span class="accent">×</span> Twilio — Group Conversation Orchestration
+      <span class="sub">Field Tech · QB AI Agent · Admin — synchronous flow, from Mike's phone (SMS)</span>
+    </h1>
+    <div class="progress">
+      <span id="step-counter">Step 1 of 19</span>
+      <button class="reset-btn" id="btn-reset">Reset</button>
+    </div>
+  </header>
+
+  <!-- Owner + controls + jumps -->
+  <div class="action-bar">
+    <div class="action-owner" id="action-owner">
+      <!-- populated by JS -->
+    </div>
+    <div class="controls">
+      <button class="ctrl" id="btn-prev">◀ Prev</button>
+      <button class="ctrl play" id="btn-play">▶ Play</button>
+      <button class="ctrl" id="btn-next">Next ▶</button>
+    </div>
+    <div class="jumps" id="jumps"></div>
+    <div class="step-and-api">
+      <div class="step-info" id="step-info"><!-- populated by JS --></div>
+      <div class="api-info" id="api-info"><!-- populated by JS --></div>
+    </div>
+  </div>
+
+  <main class="stage">
+
+    <!-- LEFT: Phone -->
+    <div class="phone-wrap">
+      <div class="phone-label">Mike's phone · Messages</div>
+      <div class="phone">
+        <div class="notch"></div>
+        <div class="screen">
+          <div class="status-bar">
+            <span>3:32</span>
+            <span>●●●●● 5G</span>
+          </div>
+          <div class="sms-header">
+            <div class="avatars-row">
+              <div class="avatar-mini" style="background:#10b981">QB</div>
+            </div>
+            <div class="contact">
+              QB Dispatch
+            </div>
+          </div>
+          <div class="thread" id="thread"></div>
+          <div class="home-indicator"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Sequence diagram -->
+    <div class="diagram-wrap">
+      <div class="diagram-scroll" id="diagram-scroll">
+        <svg id="seq" class="seq" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrowhead" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L9,4.5 L0,9 z" fill="currentColor"></path>
+            </marker>
+          </defs>
+        </svg>
+      </div>
+    </div>
+  </main>
+
+  <!-- Legend footer -->
+  <div class="controls-bar">
+    <div class="legend">
+      <span class="item"><span class="swatch" style="background:#3b82f6"></span>Field Tech (SMS)</span>
+      <span class="item"><span class="swatch" style="background:#f22f46"></span>Conversations v2</span>
+      <span class="item"><span class="swatch" style="background:#6366f1"></span>Intuit Backend / AI</span>
+      <span class="item"><span class="swatch" style="background:#d13755"></span>Conversations v1</span>
+      <span class="item"><span class="swatch" style="background:#f59e0b"></span>Admin (Chat SDK)</span>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------------------------------------------------------------
+ * Lanes for the sequence diagram
+ * --------------------------------------------------------------- */
+const LANES = [
+  { id: 'field',   title: 'Field Tech',         sub: 'Mike · SMS',        color: '#3b82f6', x: 0 },
+  { id: 'v2',      title: 'Conversations v2',   sub: 'Orchestrator · Source of Truth', color: '#f22f46', x: 1 },
+  { id: 'backend', title: 'Intuit Backend',     sub: 'QB AI Agent',       color: '#6366f1', x: 2 },
+  { id: 'v1',      title: 'Conversations v1',   sub: 'Classic (Chat)',    color: '#d13755', x: 3 },
+  { id: 'admin',   title: 'Admin',              sub: 'Sarah · Chat SDK',  color: '#f59e0b', x: 4 },
+];
+
+/* ---------------------------------------------------------------
+ * Chat messages (from Mike's phone view)
+ * --------------------------------------------------------------- */
+const MESSAGES = [
+  { id: 'm1', sender: 'field', direction: 'out', who: 'Mike Miller',   body: 'I just arrived at the job.',                                                                     time: '3:32 PM' },
+  { id: 'm2', sender: 'ai',    direction: 'in',  who: 'QB Dispatch',   body: 'Thanks Mike — let us know what you find at the unit, and I’ll help track the next steps.',   time: '3:32 PM' },
+  { id: 'm3', sender: 'field', direction: 'out', who: 'Mike Miller',   body: 'They need a new compressor. Can you order it?',                                                   time: '3:32 PM' },
+  { id: 'm4', sender: 'ai',    direction: 'in',  who: 'QB Dispatch',   body: 'Got it — I flagged Sarah to handle the compressor order and any approval needed. Please stay with the unit and I’ll update you as soon as there’s a decision.', time: '3:33 PM' },
+  { id: 'm5', sender: 'admin', direction: 'in',  who: 'Sarah Jenkins', body: 'I ordered it. Let me them know it will arrive in 3 weeks.',                                        time: '3:33 PM' },
+];
+
+/* ---------------------------------------------------------------
+ * Cumulative /Communications log — one entry per message in order.
+ * Each GET response includes every message committed *so far*, since
+ * v2 is the single source of truth for the conversation.
+ * --------------------------------------------------------------- */
+const CONVERSATION_SID = 'CH8f2a91b6c…hvac042';
+const COMM_ENTRIES = [
+  `    {
+      "sid":                    "IM_a1",
+      "conversation_sid":       "${CONVERSATION_SID}",
+      "index":                  0,
+      "author":                 "+14155551212",
+      "participant_identity":   "field_tech.mike",
+      "channel":                "sms",
+      "body":                   "I just arrived at the job.",
+      "date_created":           "2026-08-06T15:32:04Z"
+    }`,
+  `    {
+      "sid":                    "IM_a2",
+      "conversation_sid":       "${CONVERSATION_SID}",
+      "index":                  1,
+      "author":                 "qb_ai_agent",
+      "participant_identity":   "qb_ai_agent",
+      "channel":                "sms",
+      "body":                   "Thanks Mike — let us know what you find at the unit, and I'll help track the next steps.",
+      "date_created":           "2026-08-06T15:32:12Z"
+    }`,
+  `    {
+      "sid":                    "IM_a3",
+      "conversation_sid":       "${CONVERSATION_SID}",
+      "index":                  2,
+      "author":                 "+14155551212",
+      "participant_identity":   "field_tech.mike",
+      "channel":                "sms",
+      "body":                   "They need a new compressor. Can you order it?",
+      "date_created":           "2026-08-06T15:32:47Z"
+    }`,
+  `    {
+      "sid":                    "IM_a4",
+      "conversation_sid":       "${CONVERSATION_SID}",
+      "index":                  3,
+      "author":                 "qb_ai_agent",
+      "participant_identity":   "qb_ai_agent",
+      "channel":                "sms",
+      "body":                   "Got it — I flagged Sarah to handle the compressor order and any approval needed. Please stay with the unit and I'll update you as soon as there's a decision.",
+      "date_created":           "2026-08-06T15:33:03Z"
+    }`,
+  `    {
+      "sid":                    "IM_a5",
+      "conversation_sid":       "${CONVERSATION_SID}",
+      "index":                  4,
+      "author":                 "sarah.jenkins@intuit.com",
+      "participant_identity":   "admin.sarah",
+      "channel":                "chat",
+      "body":                   "I ordered it. Let me them know it will arrive in 3 weeks.",
+      "date_created":           "2026-08-06T15:33:31Z",
+      "source":                 "conversationsV1Bridge",
+      "source_conversation_sid":"CHv1_hvac042"
+    }`
+];
+
+function commResponse(uptoInclusive) {
+  const list = COMM_ENTRIES.slice(0, uptoInclusive + 1).join(',\n');
+  return `{
+  "communications": [
+${list}
+  ],
+  "meta": {
+    "page":      0,
+    "page_size": 50,
+    "count":     ${uptoInclusive + 1}
+  }
+}`;
+}
+
+/* ---------------------------------------------------------------
+ * Steps — one per API call / meaningful action
+ * Each step tells us:
+ *   msg        which message it belongs to (for the phone view)
+ *   showMsg    when this step first reveals the message
+ *   from,to    lane ids for the arrow
+ *   label      short arrow label
+ *   dir        'right' or 'left' — visual direction
+ *   ownerId    who initiated (field | ai | admin | v2 | backend | v1)
+ *   title      details panel title
+ *   desc       details panel description
+ *   product    Conversations v2 / v1 / SMS / etc.
+ *   method     POST | GET | Webhook | SMS
+ *   endpoint   API path (or "SMS" or "Webhook")
+ *   payload    optional JSON snippet
+ * --------------------------------------------------------------- */
+const STEPS = [
+  /* ============= MESSAGE 1: Mike arrives ============= */
+  {
+    msg: 'm1', showMsg: true,
+    from: 'field', to: 'v2',
+    label: 'Inbound SMS',
+    ownerId: 'field',
+    title: 'Mike texts the group: "I just arrived at the job."',
+    desc: 'Mike sends an SMS to the group’s Twilio number. Twilio receives the inbound SMS and hands it to the Conversation Orchestrator (v2), which persists it on the single group conversation.',
+    product: 'Conversations v2',
+    method: 'SMS',
+    endpoint: 'Inbound SMS → Twilio number bound to the Orchestrator',
+    payload: null,
+  },
+  {
+    msg: 'm1',
+    from: 'v2', to: 'backend',
+    label: 'Webhook: Inbound Message',
+    ownerId: 'v2',
+    title: 'Orchestrator fires the Inbound Message Status Callback',
+    desc: 'v2 notifies the Intuit backend that a new inbound message landed on this conversation. The backend uses this signal to refresh state and decide how the AI Agent should respond.',
+    product: 'Conversations v2',
+    method: 'Webhook',
+    endpoint: 'POST {your-backend}/webhooks/orchestrator/inbound',
+    payload: `{
+  "ConversationSid": "CH...",
+  "MessageSid":      "IM...",
+  "Author":          "+14155551212",
+  "Body":            "I just arrived at the job.",
+  "Channel":         "sms",
+  "EventType":       "onMessageAdded"
+}`,
+  },
+  {
+    msg: 'm1',
+    from: 'backend', to: 'v2',
+    label: 'GET /Communications',
+    ownerId: 'backend',
+    title: 'Backend refreshes the canonical message log',
+    desc: 'Every read comes from v2. The backend pulls the full ordered log so the AI Agent and any dashboards see the same state — regardless of which product wrote the message.',
+    product: 'Conversations v2',
+    method: 'GET',
+    endpoint: 'GET /v2/Conversations/{ConversationSid}/Communications',
+    payload: commResponse(0),
+  },
+
+  /* ============= MESSAGE 2: QB AI Agent replies ============= */
+  {
+    msg: 'm2', showMsg: true,
+    from: 'backend', to: 'v2',
+    label: 'POST /Actions (SEND_MESSAGE)',
+    ownerId: 'ai',
+    title: 'QB AI Agent sends "Thanks Mike…" via the Actions API',
+    desc: 'The AI Agent authors the reply and asks v2 to deliver it on the group conversation. v2 fans it out to every participant on their native channel — Mike over SMS, Sarah over Chat.',
+    product: 'Conversations v2',
+    method: 'POST',
+    endpoint: 'POST /v2/Conversations/{ConversationSid}/Actions',
+    payload: `{
+  "Action": "SEND_MESSAGE",
+  "Author": "qb_ai_agent",
+  "Body":   "Thanks Mike — let us know what you find at the unit…"
+}`,
+  },
+  {
+    msg: 'm2',
+    from: 'v2', to: 'field',
+    label: 'Outbound SMS',
+    ownerId: 'v2',
+    title: 'Orchestrator delivers the reply to Mike over SMS',
+    desc: 'v2 routes the outbound leg over the correct channel for each participant. Mike gets an SMS on the same thread; Sarah’s Chat SDK renders the same message in her browser.',
+    product: 'Conversations v2',
+    method: 'SMS',
+    endpoint: 'Outbound SMS → Mike’s number',
+    payload: null,
+  },
+  {
+    msg: 'm2',
+    from: 'backend', to: 'v2',
+    label: 'GET /Communications',
+    ownerId: 'backend',
+    title: 'Backend re-reads the log to confirm state',
+    desc: 'After every send, the backend re-reads from v2 so the app, Conversation Memory, and Intelligence pipelines all stay aligned on the single source of truth.',
+    product: 'Conversations v2',
+    method: 'GET',
+    endpoint: 'GET /v2/Conversations/{ConversationSid}/Communications',
+    payload: commResponse(1),
+  },
+
+  /* ============= MESSAGE 3: Mike asks for compressor ============= */
+  {
+    msg: 'm3', showMsg: true,
+    from: 'field', to: 'v2',
+    label: 'Inbound SMS',
+    ownerId: 'field',
+    title: 'Mike texts: "They need a new compressor. Can you order it?"',
+    desc: 'Second inbound SMS from Mike on the same conversation. v2 appends it to the log; Sarah’s Chat client sees it in real time via the v1 bridge.',
+    product: 'Conversations v2',
+    method: 'SMS',
+    endpoint: 'Inbound SMS → Twilio number bound to the Orchestrator',
+    payload: null,
+  },
+  {
+    msg: 'm3',
+    from: 'v2', to: 'backend',
+    label: 'Webhook: Inbound Message',
+    ownerId: 'v2',
+    title: 'Orchestrator fires the Inbound Message Status Callback',
+    desc: 'Same callback shape as before. The backend now has a signal that a new customer intent has arrived — the AI Agent will classify it as a parts-order request that requires an Admin.',
+    product: 'Conversations v2',
+    method: 'Webhook',
+    endpoint: 'POST {your-backend}/webhooks/orchestrator/inbound',
+    payload: `{
+  "ConversationSid": "CH...",
+  "MessageSid":      "IM...",
+  "Author":          "+14155551212",
+  "Body":            "They need a new compressor. Can you order it?",
+  "Channel":         "sms",
+  "EventType":       "onMessageAdded"
+}`,
+  },
+  {
+    msg: 'm3',
+    from: 'backend', to: 'v2',
+    label: 'GET /Communications',
+    ownerId: 'backend',
+    title: 'Backend refreshes the log; AI classifies intent',
+    desc: 'The AI Agent reads the whole ordered thread from v2 and decides this needs Admin involvement. Nothing routes off-thread — Sarah is already a participant.',
+    product: 'Conversations v2',
+    method: 'GET',
+    endpoint: 'GET /v2/Conversations/{ConversationSid}/Communications',
+    payload: commResponse(2),
+  },
+
+  /* ============= MESSAGE 4: QB AI flags Sarah ============= */
+  {
+    msg: 'm4', showMsg: true,
+    from: 'backend', to: 'v2',
+    label: 'POST /Actions (SEND_MESSAGE)',
+    ownerId: 'ai',
+    title: 'QB AI Agent sends "Got it — I flagged Sarah…"',
+    desc: 'AI Agent posts an escalation message. Because all three participants share the same v2 conversation, Sarah reads Mike’s question and the AI’s handoff without any thread switching.',
+    product: 'Conversations v2',
+    method: 'POST',
+    endpoint: 'POST /v2/Conversations/{ConversationSid}/Actions',
+    payload: `{
+  "Action": "SEND_MESSAGE",
+  "Author": "qb_ai_agent",
+  "Body":   "Got it — I flagged Sarah to handle the compressor order…"
+}`,
+  },
+  {
+    msg: 'm4',
+    from: 'v2', to: 'field',
+    label: 'Outbound SMS',
+    ownerId: 'v2',
+    title: 'Orchestrator delivers the reply to Mike over SMS',
+    desc: 'Mike sees the AI’s handoff on the same SMS thread. Sarah simultaneously sees it in her Chat SDK panel — same message, different channel per participant.',
+    product: 'Conversations v2',
+    method: 'SMS',
+    endpoint: 'Outbound SMS → Mike’s number',
+    payload: null,
+  },
+  {
+    msg: 'm4',
+    from: 'backend', to: 'v2',
+    label: 'GET /Communications',
+    ownerId: 'backend',
+    title: 'Backend re-reads the log to confirm state',
+    desc: 'Standard post-send read. Memory / Intelligence downstream consumers pick up the escalation event from the same read path.',
+    product: 'Conversations v2',
+    method: 'GET',
+    endpoint: 'GET /v2/Conversations/{ConversationSid}/Communications',
+    payload: commResponse(3),
+  },
+
+  /* ============= MESSAGE 5: Sarah replies from Chat SDK ============= */
+  {
+    msg: 'm5', showMsg: true,
+    from: 'admin', to: 'v1',
+    label: 'POST /v1/…/Messages',
+    ownerId: 'admin',
+    title: 'Sarah replies from her Chat SDK panel',
+    desc: 'Sarah is on the browser Chat SDK, which speaks Conversations Classic (v1). She types "I ordered it…" and the SDK posts to v1’s Messages endpoint under the linked conversation.',
+    product: 'Conversations v1',
+    method: 'POST',
+    endpoint: 'POST /v1/Services/{ServiceSid}/Conversations/{ConversationSid}/Messages',
+    payload: `{
+  "Author": "sarah.jenkins@intuit.com",
+  "Body":   "I ordered it. Let me them know it will arrive in 3 weeks."
+}`,
+  },
+  {
+    msg: 'm5',
+    from: 'v1', to: 'v2',
+    label: 'conversationsV1Bridge · auto-sync',
+    ownerId: 'v1',
+    title: 'The v1→v2 bridge mirrors Sarah’s message into the source of truth',
+    desc: 'This is the design principle that keeps everything single-log: the classic conversation is bridged to the v2 conversation. Every Chat message auto-syncs into v2 so the backend never has to reconcile two logs.',
+    product: 'Bridge (v1 → v2)',
+    method: 'Webhook',
+    endpoint: 'conversationsV1Bridge · internal auto-sync',
+    payload: null,
+  },
+  {
+    msg: 'm5',
+    from: 'v2', to: 'field',
+    label: 'Outbound SMS',
+    ownerId: 'v2',
+    title: 'Orchestrator delivers Sarah’s reply to Mike over SMS',
+    desc: 'From Mike’s perspective, "Sarah Jenkins" just texted the group thread. The Chat/SMS boundary is invisible to him — that’s the whole point of the orchestration.',
+    product: 'Conversations v2',
+    method: 'SMS',
+    endpoint: 'Outbound SMS → Mike’s number',
+    payload: null,
+  },
+  {
+    msg: 'm5',
+    from: 'backend', to: 'v2',
+    label: 'GET /Communications',
+    ownerId: 'backend',
+    title: 'Backend re-reads the log — one place, always',
+    desc: 'Regardless of which product wrote the last message (v1 or v2), the app reads from v2. This is the invariant to defend as new channels (RCS, WhatsApp, Voice) are added. Note the last entry: it originated in v1 chat and was mirrored in by the bridge, but the app never had to know.',
+    product: 'Conversations v2',
+    method: 'GET',
+    endpoint: 'GET /v2/Conversations/{ConversationSid}/Communications',
+    payload: commResponse(4),
+  },
+];
+
+/* Owner metadata (drives details panel avatar/name) */
+const OWNERS = {
+  field:   { name: 'Mike Miller',      role: 'Field Tech · SMS',                 color: '#3b82f6', initials: 'MM' },
+  ai:      { name: 'QB AI Agent',      role: 'Intuit Backend · authored reply',  color: '#10b981', initials: 'QB' },
+  admin:   { name: 'Sarah Jenkins',    role: 'Admin · Chat SDK',                 color: '#f59e0b', initials: 'SJ' },
+  v2:      { name: 'Conversations v2', role: 'Orchestrator (source of truth)',   color: '#f22f46', initials: 'v2' },
+  v1:      { name: 'Conversations v1', role: 'Classic (bridged to v2)',          color: '#d13755', initials: 'v1' },
+  backend: { name: 'Intuit Backend',   role: 'Reads & writes via Twilio APIs',   color: '#6366f1', initials: 'IB' },
+};
+
+/* ---------------------------------------------------------------
+ * State
+ * --------------------------------------------------------------- */
+let current = 0;
+let playing = false;
+let playTimer = null;
+
+/* ---------------------------------------------------------------
+ * Render sequence diagram (SVG)
+ * --------------------------------------------------------------- */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const LANE_SPACING = 170;
+const LEFT_PAD = 60;
+const RIGHT_PAD = 40;
+const TOP_PAD = 70;
+const STEP_H = 46;
+const MSG_HEADER_H = 22;
+
+/* Compute Y positions with a header row between messages */
+function buildStepLayout() {
+  let y = TOP_PAD;
+  let lastMsg = null;
+  return STEPS.map((step, i) => {
+    if (step.msg !== lastMsg) {
+      if (lastMsg !== null) y += 8; // gap between message groups
+      y += MSG_HEADER_H;
+      lastMsg = step.msg;
+    }
+    const layout = { y, showHeader: (i === 0 || STEPS[i-1].msg !== step.msg) };
+    y += STEP_H;
+    return layout;
+  });
+}
+const LAYOUT = buildStepLayout();
+
+function laneX(id) {
+  const lane = LANES.find(l => l.id === id);
+  return LEFT_PAD + lane.x * LANE_SPACING;
+}
+
+function buildSVG() {
+  const svg = document.getElementById('seq');
+  const width = LEFT_PAD + (LANES.length - 1) * LANE_SPACING + RIGHT_PAD;
+  const totalHeight = (LAYOUT[LAYOUT.length - 1].y) + STEP_H + 30;
+  svg.setAttribute('viewBox', `0 0 ${width} ${totalHeight}`);
+  svg.setAttribute('width', width);
+  svg.setAttribute('height', totalHeight);
+
+  /* Lane headers + vertical dashed lines */
+  LANES.forEach(lane => {
+    const x = laneX(lane.id);
+
+    // Header box
+    const box = document.createElementNS(SVG_NS, 'rect');
+    box.setAttribute('x', x - 76);
+    box.setAttribute('y', 8);
+    box.setAttribute('width', 152);
+    box.setAttribute('height', 44);
+    box.setAttribute('rx', 8);
+    box.setAttribute('class', 'lane-header');
+    box.setAttribute('stroke', lane.color);
+    box.setAttribute('stroke-opacity', '0.5');
+    svg.appendChild(box);
+
+    // Color stripe
+    const stripe = document.createElementNS(SVG_NS, 'rect');
+    stripe.setAttribute('x', x - 76);
+    stripe.setAttribute('y', 8);
+    stripe.setAttribute('width', 4);
+    stripe.setAttribute('height', 44);
+    stripe.setAttribute('rx', 2);
+    stripe.setAttribute('fill', lane.color);
+    svg.appendChild(stripe);
+
+    // Title
+    const title = document.createElementNS(SVG_NS, 'text');
+    title.setAttribute('x', x);
+    title.setAttribute('y', 25);
+    title.setAttribute('class', 'lane-title');
+    title.textContent = lane.title;
+    svg.appendChild(title);
+
+    // Subtitle
+    const sub = document.createElementNS(SVG_NS, 'text');
+    sub.setAttribute('x', x);
+    sub.setAttribute('y', 40);
+    sub.setAttribute('class', 'lane-sub');
+    sub.textContent = lane.sub;
+    svg.appendChild(sub);
+
+    // Vertical dashed lifeline
+    const line = document.createElementNS(SVG_NS, 'line');
+    line.setAttribute('x1', x);
+    line.setAttribute('y1', 56);
+    line.setAttribute('x2', x);
+    line.setAttribute('y2', totalHeight - 10);
+    line.setAttribute('class', 'lane-line');
+    line.setAttribute('stroke', lane.color);
+    line.setAttribute('stroke-opacity', '0.35');
+    svg.appendChild(line);
+  });
+
+  /* Message group headers + dividers */
+  let lastMsg = null;
+  STEPS.forEach((step, i) => {
+    if (step.msg !== lastMsg) {
+      const y = LAYOUT[i].y - 6;
+      // divider
+      if (lastMsg !== null) {
+        const div = document.createElementNS(SVG_NS, 'line');
+        div.setAttribute('x1', LEFT_PAD - 20);
+        div.setAttribute('x2', LEFT_PAD + (LANES.length - 1) * LANE_SPACING + 20);
+        div.setAttribute('y1', y - MSG_HEADER_H + 6);
+        div.setAttribute('y2', y - MSG_HEADER_H + 6);
+        div.setAttribute('class', 'msg-divider');
+        svg.appendChild(div);
+      }
+      // header text
+      const idx = MESSAGES.findIndex(m => m.id === step.msg);
+      const msg = MESSAGES[idx];
+      const header = document.createElementNS(SVG_NS, 'text');
+      header.setAttribute('x', LEFT_PAD - 40);
+      header.setAttribute('y', y);
+      header.setAttribute('class', `msg-header msg-header-${step.msg}`);
+      header.textContent = `Msg ${idx + 1} · ${msg.who}`;
+      svg.appendChild(header);
+      lastMsg = step.msg;
+    }
+  });
+
+  /* Arrows for each step */
+  STEPS.forEach((step, i) => {
+    const y = LAYOUT[i].y + STEP_H / 2;
+    const x1 = laneX(step.from);
+    const x2 = laneX(step.to);
+    const dir = x2 > x1 ? 1 : -1;
+    const startX = x1 + dir * 8;
+    const endX = x2 - dir * 8;
+
+    // Step number circle (on the "from" side)
+    const cx = x1;
+    const cg = document.createElementNS(SVG_NS, 'g');
+    cg.setAttribute('data-step', i);
+
+    const circ = document.createElementNS(SVG_NS, 'circle');
+    circ.setAttribute('cx', cx);
+    circ.setAttribute('cy', y);
+    circ.setAttribute('r', 10);
+    circ.setAttribute('class', `step-num-circle step-circle-${i}`);
+    cg.appendChild(circ);
+
+    const num = document.createElementNS(SVG_NS, 'text');
+    num.setAttribute('x', cx);
+    num.setAttribute('y', y);
+    num.setAttribute('class', `step-num-text step-num-${i}`);
+    num.textContent = i + 1;
+    cg.appendChild(num);
+    svg.appendChild(cg);
+
+    // Arrow line
+    const line = document.createElementNS(SVG_NS, 'line');
+    line.setAttribute('x1', startX + dir * 8);
+    line.setAttribute('y1', y);
+    line.setAttribute('x2', endX);
+    line.setAttribute('y2', y);
+    line.setAttribute('class', `arrow-line arrow-${i}`);
+    const fromLane = LANES.find(l => l.id === step.from);
+    line.setAttribute('stroke', fromLane.color);
+    line.setAttribute('color', fromLane.color);
+    line.setAttribute('marker-end', 'url(#arrowhead)');
+    svg.appendChild(line);
+
+    // Label centered above the arrow
+    const midX = (startX + endX) / 2;
+    const label = document.createElementNS(SVG_NS, 'text');
+    label.setAttribute('x', midX);
+    label.setAttribute('y', y - 6);
+    label.setAttribute('class', `arrow-label label-${i}`);
+    label.setAttribute('text-anchor', 'middle');
+    label.textContent = step.label;
+    svg.appendChild(label);
+
+    // Method badge on the "to" side (small)
+    const badge = document.createElementNS(SVG_NS, 'text');
+    badge.setAttribute('x', midX);
+    badge.setAttribute('y', y + 12);
+    badge.setAttribute('class', `arrow-label label-method-${i}`);
+    badge.setAttribute('text-anchor', 'middle');
+    badge.style.fontSize = '10px';
+    badge.textContent = step.method;
+    svg.appendChild(badge);
+
+    // Click handler
+    cg.style.cursor = 'pointer';
+    cg.addEventListener('click', () => goTo(i));
+    line.style.cursor = 'pointer';
+    line.addEventListener('click', () => goTo(i));
+    label.style.cursor = 'pointer';
+    label.addEventListener('click', () => goTo(i));
+    badge.style.cursor = 'pointer';
+    badge.addEventListener('click', () => goTo(i));
+  });
+}
+
+/* ---------------------------------------------------------------
+ * Render phone thread
+ * --------------------------------------------------------------- */
+function renderThread() {
+  const thread = document.getElementById('thread');
+  thread.innerHTML = '';
+  // For each message, determine if it should show yet
+  // (showMsg step or later reached)
+  const visibleMsgIndex = getVisibleMessageIndex();
+  let lastTime = null;
+  MESSAGES.forEach((m, i) => {
+    if (i > visibleMsgIndex) return;
+    // timestamp divider
+    if (m.time !== lastTime) {
+      const ts = document.createElement('div');
+      ts.className = 'timestamp';
+      ts.innerHTML = `${m.time}`;
+      thread.appendChild(ts);
+      lastTime = m.time;
+    }
+    const bub = document.createElement('div');
+    bub.className = 'msg ' + (m.direction === 'out' ? 'out' : 'in');
+    if (m.direction === 'in') {
+      const s = document.createElement('span');
+      s.className = 'sender';
+      s.textContent = m.who;
+      bub.appendChild(s);
+    }
+    const body = document.createTextNode(m.body);
+    bub.appendChild(body);
+    thread.appendChild(bub);
+  });
+  // Scroll to bottom
+  requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+}
+
+function getVisibleMessageIndex() {
+  // The highest message index for which a step with showMsg=true has already been reached
+  let idx = -1;
+  for (let i = 0; i <= current; i++) {
+    if (STEPS[i].showMsg) {
+      idx = MESSAGES.findIndex(m => m.id === STEPS[i].msg);
+    }
+  }
+  return idx;
+}
+
+/* ---------------------------------------------------------------
+ * Render details panel
+ * --------------------------------------------------------------- */
+function renderDetails() {
+  const step = STEPS[current];
+  const owner = OWNERS[step.ownerId];
+  const productBadgeClass =
+    step.product.includes('v2') ? 'v2' :
+    step.product.includes('v1') || step.product.includes('Bridge') ? 'v1' :
+    'v2';
+  const methodBadgeClass =
+    step.method === 'POST' ? 'method-post' :
+    step.method === 'GET' ? 'method-get' :
+    step.method === 'Webhook' ? 'method-webhook' :
+    'method-sms';
+
+  renderOwner(owner);
+  renderStepInfo(step, productBadgeClass, methodBadgeClass);
+  renderApiInfo(step);
+}
+
+function renderApiInfo(step) {
+  const el = document.getElementById('api-info');
+  const bodyLabel =
+    step.method === 'GET' ? 'Response · cumulative conversation log' :
+    step.method === 'Webhook' ? 'Webhook body' :
+    step.method === 'POST' ? 'Request body' :
+    'Payload';
+  el.innerHTML = `
+    <div class="detail-label">API</div>
+    <div class="api-endpoint">
+      <span class="method">${step.method}</span>${escapeHtml(step.endpoint.replace(/^(POST|GET|PUT|DELETE)\s+/, ''))}
+    </div>
+    ${step.payload ? `<div class="detail-label" style="margin-top:12px;">${bodyLabel}</div>
+    <div class="payload">${highlightJson(step.payload)}</div>` : ''}
+  `;
+}
+
+function renderStepInfo(step, productBadgeClass, methodBadgeClass) {
+  const el = document.getElementById('step-info');
+  el.innerHTML = `
+    <div class="step-body">
+      <div class="detail-label">Step ${current + 1} of ${STEPS.length}</div>
+      <div class="step-title" style="margin:4px 0 6px;">${escapeHtml(step.title)}</div>
+      <div class="step-desc">${escapeHtml(step.desc)}</div>
+    </div>
+    <div class="step-badges">
+      <span class="badge ${productBadgeClass}">${escapeHtml(step.product)}</span>
+      <span class="badge ${methodBadgeClass}">${step.method}</span>
+      <span class="badge channel">${channelForStep(step)}</span>
+    </div>
+  `;
+}
+
+function renderOwner(owner) {
+  const el = document.getElementById('action-owner');
+  el.innerHTML = `
+    <div class="owner-avatar" style="background:${owner.color}">${owner.initials}</div>
+    <div>
+      <div class="detail-label" style="margin-bottom:2px;">Owner</div>
+      <div class="owner-name">${owner.name}</div>
+      <div class="owner-role">${owner.role}</div>
+    </div>
+  `;
+}
+
+function channelForStep(step) {
+  if (step.method === 'SMS') return 'SMS';
+  if (step.ownerId === 'admin' || step.from === 'admin' || step.to === 'admin') return 'Chat SDK';
+  if (step.ownerId === 'v1' || step.from === 'v1' || step.to === 'v1') return 'Chat / Bridge';
+  return 'HTTP';
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function highlightJson(text) {
+  const escaped = escapeHtml(text);
+  return escaped
+    .replace(/(&quot;[^&]*?&quot;)(\s*:)/g, '<span class="k">$1</span>$2')
+    .replace(/:\s*(&quot;[^&]*?&quot;)/g, ': <span class="s">$1</span>')
+    .replace(/:\s*(-?\d+(\.\d+)?)/g, ': <span class="n">$1</span>')
+    .replace(/([{}\[\],])/g, '<span class="p">$1</span>');
+}
+
+/* ---------------------------------------------------------------
+ * Apply state to SVG (highlight arrows/step numbers)
+ * --------------------------------------------------------------- */
+function applyState() {
+  // arrows
+  STEPS.forEach((_, i) => {
+    const line = document.querySelector('.arrow-' + i);
+    const label = document.querySelector('.label-' + i);
+    const method = document.querySelector('.label-method-' + i);
+    const circ = document.querySelector('.step-circle-' + i);
+    const num = document.querySelector('.step-num-' + i);
+    [line, label, method, circ, num].forEach(el => {
+      if (!el) return;
+      el.classList.remove('active', 'done');
+    });
+    if (i < current) {
+      [line, label, method, circ, num].forEach(el => el && el.classList.add('done'));
+    } else if (i === current) {
+      [line, label, method, circ, num].forEach(el => el && el.classList.add('active'));
+    }
+  });
+  // message headers
+  const activeMsg = STEPS[current].msg;
+  MESSAGES.forEach(m => {
+    const el = document.querySelector('.msg-header-' + m.id);
+    if (!el) return;
+    el.classList.remove('active', 'done');
+    // done if a later step exists past this message's last step
+    const lastStepIdx = STEPS.map((s, i) => s.msg === m.id ? i : -1).filter(i => i >= 0).pop();
+    if (m.id === activeMsg) el.classList.add('active');
+    else if (lastStepIdx < current) el.classList.add('done');
+  });
+
+  // step counter
+  document.getElementById('step-counter').textContent = `Step ${current + 1} of ${STEPS.length}`;
+
+  // prev/next disable
+  document.getElementById('btn-prev').disabled = current === 0;
+  document.getElementById('btn-next').disabled = current === STEPS.length - 1;
+
+  // jumps active state
+  document.querySelectorAll('.jump').forEach(el => {
+    const msgId = el.getAttribute('data-msg');
+    el.classList.toggle('active', msgId === STEPS[current].msg);
+  });
+
+  // scroll the active arrow into view within the diagram
+  const activeCirc = document.querySelector('.step-circle-' + current);
+  if (activeCirc) {
+    const rect = activeCirc.getBoundingClientRect();
+    const scroller = document.getElementById('diagram-scroll');
+    const scrollRect = scroller.getBoundingClientRect();
+    if (rect.top < scrollRect.top + 60 || rect.bottom > scrollRect.bottom - 40) {
+      const targetY = activeCirc.getBBox ? activeCirc.getBBox().y : 0;
+      scroller.scrollTo({ top: Math.max(0, targetY - 100), behavior: 'smooth' });
+    }
+  }
+}
+
+/* ---------------------------------------------------------------
+ * Navigation
+ * --------------------------------------------------------------- */
+function goTo(i) {
+  current = Math.max(0, Math.min(STEPS.length - 1, i));
+  renderThread();
+  renderDetails();
+  applyState();
+}
+function next() {
+  if (current < STEPS.length - 1) goTo(current + 1);
+  else stopPlay();
+}
+function prev() { if (current > 0) goTo(current - 1); }
+function reset() {
+  stopPlay();
+  goTo(0);
+}
+function togglePlay() {
+  if (playing) stopPlay();
+  else startPlay();
+}
+function startPlay() {
+  if (current === STEPS.length - 1) current = -1; // restart
+  playing = true;
+  document.getElementById('btn-play').textContent = '❚❚ Pause';
+  playTimer = setInterval(() => {
+    if (current >= STEPS.length - 1) { stopPlay(); return; }
+    next();
+  }, 1500);
+  next();
+}
+function stopPlay() {
+  playing = false;
+  clearInterval(playTimer);
+  document.getElementById('btn-play').textContent = '▶ Play';
+}
+
+/* ---------------------------------------------------------------
+ * Message jump buttons
+ * --------------------------------------------------------------- */
+function renderJumps() {
+  const wrap = document.getElementById('jumps');
+  wrap.innerHTML = '';
+  MESSAGES.forEach((m, i) => {
+    const firstStep = STEPS.findIndex(s => s.msg === m.id);
+    const label = m.direction === 'out'
+      ? `${i + 1}. Mike: ${truncate(m.body, 22)}`
+      : `${i + 1}. ${m.who.split(' ')[0]}: ${truncate(m.body, 22)}`;
+    const btn = document.createElement('button');
+    btn.className = 'jump';
+    btn.setAttribute('data-msg', m.id);
+    btn.textContent = label;
+    btn.addEventListener('click', () => goTo(firstStep));
+    wrap.appendChild(btn);
+  });
+}
+function truncate(s, n) { return s.length > n ? s.slice(0, n) + '…' : s; }
+
+/* ---------------------------------------------------------------
+ * Init
+ * --------------------------------------------------------------- */
+buildSVG();
+renderJumps();
+goTo(0);
+
+document.getElementById('btn-prev').addEventListener('click', prev);
+document.getElementById('btn-next').addEventListener('click', next);
+document.getElementById('btn-play').addEventListener('click', togglePlay);
+document.getElementById('btn-reset').addEventListener('click', reset);
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'ArrowRight' || e.key === 'l') { e.preventDefault(); next(); }
+  else if (e.key === 'ArrowLeft' || e.key === 'h') { e.preventDefault(); prev(); }
+  else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+  else if (e.key === 'r') { reset(); }
+});
+</script>
+</body>
+</html>
