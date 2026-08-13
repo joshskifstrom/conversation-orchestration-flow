@@ -108,6 +108,24 @@
     border-right: 1px solid rgba(16,185,129,0.30);
   }
   .pricing-item.highlight + .pricing-item { border-left: none; }
+  .pricing-rates .rate-line {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12.5px;
+    color: #a7f3d0;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.55;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pricing-rates .rate-line .rate-price { font-weight: 700; }
+  .pricing-rates .rate-line .rate-name {
+    color: var(--muted);
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 11px;
+    font-weight: 400;
+    margin-left: 2px;
+  }
 
   @media (max-width: 1100px) {
     .pricing-bar { grid-template-columns: 1fr 1fr; }
@@ -674,14 +692,19 @@
 <script>
 /* ---------------------------------------------------------------
  * Pricing — Conversation Orchestrator
- * Meter: Conversation Ingestion @ $0.0002 per 1,000 characters,
- *        billed on the total character length of every inbound &
- *        outbound message ingested (spaces included).
- * Streaming Transcription ($0.0095/min) is voice-only and not
- * billable in this SMS-only flow — surfaced as a note.
+ * Meters:
+ *   - Conversation Ingestion: $0.0002 per 1,000 characters,
+ *     billed on the total character length of every inbound &
+ *     outbound message ingested (spaces included).
+ *   - Chat MAU (POST /v1/Messages): $0.0425 per participant per
+ *     month — charged once/month when a participant becomes an
+ *     active v1 Chat user (i.e., posts via /v1/Messages).
+ *   - Streaming Transcription: $0.0095/min (voice-only, not
+ *     billable in this SMS flow — surfaced as a note).
  * --------------------------------------------------------------- */
 const PRICING = {
   ingestionPer1kChars: 0.0002,
+  chatMauPerParticipant: 0.0425,
   streamingTranscriptionPerMin: 0.0095,
   monthlyMessageTarget: 6_000_000,
 };
@@ -696,6 +719,13 @@ const INGESTION_STEPS = {
   6:  2,   // Msg 3 (Mike, inbound SMS)
   9:  3,   // Msg 4 (AI reply, POST /Actions)
   13: 4,   // Msg 5 (Sarah, v1→v2 bridge sync)
+};
+
+/* Step indexes where a participant *first uses* POST /v1/Messages
+ * (Chat SDK) in this conversation — triggers the monthly Chat MAU
+ * charge for that participant. In this flow only Sarah uses v1. */
+const MAU_STEPS = {
+  12: { participantId: 'admin.sarah', label: 'Sarah Jenkins', channel: 'Chat SDK · v1' },
 };
 
 function costForChars(chars) {
@@ -1341,29 +1371,47 @@ function renderDetails() {
 function renderPricing() {
   const el = document.getElementById('pricing-bar');
 
-  // Chars ingested at THIS step (0 if this step isn't an ingestion event)
+  // ── Per-step
   const msgIdxThisStep = INGESTION_STEPS[current];
   const stepChars = (msgIdxThisStep !== undefined) ? MESSAGES[msgIdxThisStep].body.length : 0;
-  const stepCost  = costForChars(stepChars);
+  const stepIngestionCost = costForChars(stepChars);
+  const mauEvent = MAU_STEPS[current];
+  const stepMauCost = mauEvent ? PRICING.chatMauPerParticipant : 0;
+  const stepCost = stepIngestionCost + stepMauCost;
 
-  // Cumulative chars ingested through the current step
+  // ── Cumulative: ingestion + MAU
   let convoChars = 0;
-  for (const [stepIdxStr, msgIdx] of Object.entries(INGESTION_STEPS)) {
-    if (Number(stepIdxStr) <= current) convoChars += MESSAGES[msgIdx].body.length;
+  for (const [k, msgIdx] of Object.entries(INGESTION_STEPS)) {
+    if (Number(k) <= current) convoChars += MESSAGES[msgIdx].body.length;
   }
-  const convoCost = costForChars(convoChars);
+  const convoIngestionCost = costForChars(convoChars);
+  const mauChargesSoFar = Object.keys(MAU_STEPS).filter(k => Number(k) <= current).length;
+  const convoMauCost = mauChargesSoFar * PRICING.chatMauPerParticipant;
+  const convoCost = convoIngestionCost + convoMauCost;
 
-  // Full-conversation projection at 6M msgs/mo, using the AVG chars/msg from this demo
+  // ── Projection @ 6M msgs/mo (ingestion scales with volume; MAU scales with admin count separately)
   const totalConvoChars = MESSAGES.reduce((s, m) => s + m.body.length, 0);
   const avgCharsPerMsg  = totalConvoChars / MESSAGES.length;
-  const monthlyChars    = PRICING.monthlyMessageTarget * avgCharsPerMsg;
-  const monthlyCost     = costForChars(monthlyChars);
-  const annualCost      = monthlyCost * 12;
+  const monthlyIngestion = costForChars(PRICING.monthlyMessageTarget * avgCharsPerMsg);
+  const monthlyIngestionAnnual = monthlyIngestion * 12;
 
-  const stepMsg = (msgIdxThisStep !== undefined) ? MESSAGES[msgIdxThisStep] : null;
-  const stepDetail = stepMsg
-    ? `<span class="em">${fmtInt(stepChars)}</span> chars ingested · <span class="em">Msg ${msgIdxThisStep + 1}</span>`
-    : `No ingestion charge for this step`;
+  // ── Step detail line
+  let stepDetail;
+  if (mauEvent && stepChars > 0) {
+    stepDetail = `<span class="em">${fmtInt(stepChars)}</span> chars + Chat MAU · <span class="em">${mauEvent.label}</span>`;
+  } else if (mauEvent) {
+    stepDetail = `Chat MAU · <span class="em">${mauEvent.label}</span> becomes active · <span class="em">1×/mo per admin</span>`;
+  } else if (stepChars > 0) {
+    stepDetail = `<span class="em">${fmtInt(stepChars)}</span> chars ingested · Msg ${msgIdxThisStep + 1}`;
+  } else {
+    stepDetail = `No ingestion or MAU charge for this step`;
+  }
+
+  // ── Conversation detail line
+  const msgsIngested = countIngestedThroughStep(current);
+  const convoBreakdown = mauChargesSoFar > 0
+    ? `<span class="em">${fmtInt(convoChars)}</span> chars · <span class="em">${msgsIngested}/5</span> msgs · <span class="em">${mauChargesSoFar}</span> Chat admin`
+    : `<span class="em">${fmtInt(convoChars)}</span> chars · <span class="em">${msgsIngested}/5</span> msgs`;
 
   el.innerHTML = `
     <div class="pricing-item">
@@ -1374,17 +1422,18 @@ function renderPricing() {
     <div class="pricing-item">
       <div class="pricing-label">This conversation</div>
       <div class="pricing-value">${fmtUsd(convoCost)}</div>
-      <div class="pricing-sub"><span class="em">${fmtInt(convoChars)}</span> chars · <span class="em">${countIngestedThroughStep(current)}</span> of 5 messages</div>
+      <div class="pricing-sub">${convoBreakdown}</div>
     </div>
     <div class="pricing-item highlight">
       <div class="pricing-label">Projected @ 6M msgs / mo</div>
-      <div class="pricing-value hero">${fmtUsd(monthlyCost)}<span style="font-size:12px;color:var(--muted);font-weight:500;"> / mo</span></div>
-      <div class="pricing-sub">≈ <span class="em">${fmtUsd(annualCost)}</span> / yr · avg <span class="em">${avgCharsPerMsg.toFixed(0)}</span> chars per msg</div>
+      <div class="pricing-value hero">${fmtUsd(monthlyIngestion)}<span style="font-size:12px;color:var(--muted);font-weight:500;"> / mo</span></div>
+      <div class="pricing-sub">Ingestion (avg <span class="em">${avgCharsPerMsg.toFixed(0)}</span> chars/msg) · <span class="em">≈ ${fmtUsd(monthlyIngestionAnnual)}</span>/yr<br/>+ <span class="em">${fmtUsd(PRICING.chatMauPerParticipant)}</span> per active Chat admin / mo</div>
     </div>
-    <div class="pricing-item">
-      <div class="pricing-label">Rate · Ingestion</div>
-      <div class="pricing-value" style="font-size:15px;">$0.0002 <span style="font-size:11px;color:var(--muted);font-weight:500;">/ 1k chars</span></div>
-      <div class="pricing-sub">In + out msgs incl. spaces · <span class="em">Voice</span> adds $0.0095/min transcription</div>
+    <div class="pricing-item pricing-rates">
+      <div class="pricing-label">Rates · Metered items</div>
+      <div class="rate-line"><span class="rate-price">${fmtUsd(PRICING.ingestionPer1kChars)}</span> / 1k chars <span class="rate-name">· Ingestion</span></div>
+      <div class="rate-line"><span class="rate-price">${fmtUsd(PRICING.chatMauPerParticipant)}</span> / admin / mo <span class="rate-name">· Chat MAU (v1)</span></div>
+      <div class="pricing-sub" style="margin-top:4px;">Voice adds <span class="em">$0.0095/min</span> Streaming Transcription (n/a for SMS)</div>
     </div>
   `;
 }
