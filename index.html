@@ -40,12 +40,80 @@
 
   .app {
     display: grid;
-    grid-template-rows: auto auto 1fr auto;
+    grid-template-rows: auto auto auto 1fr auto;
     min-height: 100vh;
     max-width: 1440px;
     margin: 0 auto;
     padding: 20px 24px 24px;
     gap: 16px;
+  }
+
+  /* Pricing bar */
+  .pricing-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.15fr 1fr;
+    gap: 0;
+    padding: 14px 4px;
+    background: linear-gradient(90deg, rgba(16,185,129,0.08), rgba(16,185,129,0.02) 60%, rgba(16,185,129,0.02));
+    border: 1px solid rgba(16,185,129,0.28);
+    border-radius: 12px;
+    position: relative;
+  }
+  .pricing-bar::before {
+    content: 'Conversation Orchestrator · Pricing';
+    position: absolute; top: -9px; left: 14px;
+    background: var(--bg);
+    padding: 0 8px;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #86efac;
+    font-weight: 600;
+  }
+  .pricing-item {
+    padding: 2px 18px;
+    border-right: 1px solid rgba(255,255,255,0.05);
+    display: flex; flex-direction: column; justify-content: center;
+    min-width: 0;
+  }
+  .pricing-item:last-child { border-right: none; }
+  .pricing-label {
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 4px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .pricing-value {
+    font-size: 18px;
+    font-weight: 700;
+    color: #a7f3d0;
+    font-variant-numeric: tabular-nums;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    line-height: 1.1;
+  }
+  .pricing-value.dim { color: var(--muted-2); font-weight: 500; }
+  .pricing-value.hero { font-size: 22px; color: #86efac; }
+  .pricing-sub {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 3px;
+    line-height: 1.35;
+  }
+  .pricing-sub .em { color: #c8cddb; font-weight: 500; }
+  .pricing-item.highlight {
+    background: rgba(16,185,129,0.10);
+    border-left: 1px solid rgba(16,185,129,0.30);
+    border-right: 1px solid rgba(16,185,129,0.30);
+  }
+  .pricing-item.highlight + .pricing-item { border-left: none; }
+
+  @media (max-width: 1100px) {
+    .pricing-bar { grid-template-columns: 1fr 1fr; }
+    .pricing-item { border-right: none; border-bottom: 1px solid rgba(255,255,255,0.05); padding: 8px 14px; }
+    .pricing-item:nth-child(odd) { border-right: 1px solid rgba(255,255,255,0.05); }
+    .pricing-item:nth-last-child(-n+2) { border-bottom: none; }
   }
 
   /* Top action bar: owner + controls + jumps, with step info as second row */
@@ -546,6 +614,11 @@
     </div>
   </div>
 
+  <!-- Pricing bar -->
+  <div class="pricing-bar" id="pricing-bar">
+    <!-- populated by JS -->
+  </div>
+
   <main class="stage">
 
     <!-- LEFT: Phone -->
@@ -599,6 +672,47 @@
 </div>
 
 <script>
+/* ---------------------------------------------------------------
+ * Pricing — Conversation Orchestrator
+ * Meter: Conversation Ingestion @ $0.0002 per 1,000 characters,
+ *        billed on the total character length of every inbound &
+ *        outbound message ingested (spaces included).
+ * Streaming Transcription ($0.0095/min) is voice-only and not
+ * billable in this SMS-only flow — surfaced as a note.
+ * --------------------------------------------------------------- */
+const PRICING = {
+  ingestionPer1kChars: 0.0002,
+  streamingTranscriptionPerMin: 0.0095,
+  monthlyMessageTarget: 6_000_000,
+};
+
+/* Step indexes at which a message is INGESTED into v2 (the source
+ * of truth). Each message is ingested exactly once — either when
+ * an inbound SMS lands, when POST /Actions writes a v2 message,
+ * or when the v1→v2 bridge auto-syncs a Chat message. */
+const INGESTION_STEPS = {
+  0:  0,   // Msg 1 (Mike, inbound SMS)
+  3:  1,   // Msg 2 (AI reply, POST /Actions)
+  6:  2,   // Msg 3 (Mike, inbound SMS)
+  9:  3,   // Msg 4 (AI reply, POST /Actions)
+  13: 4,   // Msg 5 (Sarah, v1→v2 bridge sync)
+};
+
+function costForChars(chars) {
+  return (chars / 1000) * PRICING.ingestionPer1kChars;
+}
+function fmtUsd(n) {
+  if (n === 0) return '$0.00';
+  if (n < 0.01) {
+    const s = n.toFixed(7).replace(/0+$/, '');
+    return '$' + (s.endsWith('.') ? s + '0' : s);
+  }
+  if (n < 1)   return '$' + n.toFixed(5);
+  if (n < 100) return '$' + n.toFixed(2);
+  return '$' + n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+}
+function fmtInt(n) { return n.toLocaleString('en-US'); }
+
 /* ---------------------------------------------------------------
  * Lanes for the sequence diagram
  * --------------------------------------------------------------- */
@@ -1221,6 +1335,64 @@ function renderDetails() {
   renderOwner(owner);
   renderStepInfo(step, productBadgeClass, methodBadgeClass);
   renderApiInfo(step);
+  renderPricing();
+}
+
+function renderPricing() {
+  const el = document.getElementById('pricing-bar');
+
+  // Chars ingested at THIS step (0 if this step isn't an ingestion event)
+  const msgIdxThisStep = INGESTION_STEPS[current];
+  const stepChars = (msgIdxThisStep !== undefined) ? MESSAGES[msgIdxThisStep].body.length : 0;
+  const stepCost  = costForChars(stepChars);
+
+  // Cumulative chars ingested through the current step
+  let convoChars = 0;
+  for (const [stepIdxStr, msgIdx] of Object.entries(INGESTION_STEPS)) {
+    if (Number(stepIdxStr) <= current) convoChars += MESSAGES[msgIdx].body.length;
+  }
+  const convoCost = costForChars(convoChars);
+
+  // Full-conversation projection at 6M msgs/mo, using the AVG chars/msg from this demo
+  const totalConvoChars = MESSAGES.reduce((s, m) => s + m.body.length, 0);
+  const avgCharsPerMsg  = totalConvoChars / MESSAGES.length;
+  const monthlyChars    = PRICING.monthlyMessageTarget * avgCharsPerMsg;
+  const monthlyCost     = costForChars(monthlyChars);
+  const annualCost      = monthlyCost * 12;
+
+  const stepMsg = (msgIdxThisStep !== undefined) ? MESSAGES[msgIdxThisStep] : null;
+  const stepDetail = stepMsg
+    ? `<span class="em">${fmtInt(stepChars)}</span> chars ingested · <span class="em">Msg ${msgIdxThisStep + 1}</span>`
+    : `No ingestion charge for this step`;
+
+  el.innerHTML = `
+    <div class="pricing-item">
+      <div class="pricing-label">This step</div>
+      <div class="pricing-value ${stepCost === 0 ? 'dim' : ''}">${fmtUsd(stepCost)}</div>
+      <div class="pricing-sub">${stepDetail}</div>
+    </div>
+    <div class="pricing-item">
+      <div class="pricing-label">This conversation</div>
+      <div class="pricing-value">${fmtUsd(convoCost)}</div>
+      <div class="pricing-sub"><span class="em">${fmtInt(convoChars)}</span> chars · <span class="em">${countIngestedThroughStep(current)}</span> of 5 messages</div>
+    </div>
+    <div class="pricing-item highlight">
+      <div class="pricing-label">Projected @ 6M msgs / mo</div>
+      <div class="pricing-value hero">${fmtUsd(monthlyCost)}<span style="font-size:12px;color:var(--muted);font-weight:500;"> / mo</span></div>
+      <div class="pricing-sub">≈ <span class="em">${fmtUsd(annualCost)}</span> / yr · avg <span class="em">${avgCharsPerMsg.toFixed(0)}</span> chars per msg</div>
+    </div>
+    <div class="pricing-item">
+      <div class="pricing-label">Rate · Ingestion</div>
+      <div class="pricing-value" style="font-size:15px;">$0.0002 <span style="font-size:11px;color:var(--muted);font-weight:500;">/ 1k chars</span></div>
+      <div class="pricing-sub">In + out msgs incl. spaces · <span class="em">Voice</span> adds $0.0095/min transcription</div>
+    </div>
+  `;
+}
+
+function countIngestedThroughStep(stepIdx) {
+  let n = 0;
+  for (const k of Object.keys(INGESTION_STEPS)) if (Number(k) <= stepIdx) n++;
+  return n;
 }
 
 function renderApiInfo(step) {
