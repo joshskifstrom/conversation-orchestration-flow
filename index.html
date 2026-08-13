@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Intuit × Twilio — Group Conversation Orchestration</title>
+<title>Acme Corp × Twilio — Group Conversation Orchestration</title>
 <style>
   :root {
     --bg: #0b0d12;
@@ -21,7 +21,7 @@
     --admin: #f59e0b;          /* Admin amber */
     --v2:    #f22f46;          /* Conversations v2 */
     --v1:    #d13755;          /* Conversations v1 */
-    --backend: #6366f1;        /* Intuit backend */
+    --backend: #6366f1;        /* Acme Corp backend */
     --sms-in: #2a2f3a;
     --sms-out: #2b7cff;
     --code-bg: #0d1017;
@@ -606,7 +606,7 @@
 
   <header class="top">
     <h1>
-      Intuit <span class="accent">×</span> Twilio — Group Conversation Orchestration
+      Acme Corp <span class="accent">×</span> Twilio — Group Conversation Orchestration
       <span class="sub">Field Tech · QB AI Agent · Admin — synchronous flow, from Mike's phone (SMS)</span>
     </h1>
     <div class="progress">
@@ -682,7 +682,7 @@
     <div class="legend">
       <span class="item"><span class="swatch" style="background:#3b82f6"></span>Field Tech (SMS)</span>
       <span class="item"><span class="swatch" style="background:#f22f46"></span>Conversations v2</span>
-      <span class="item"><span class="swatch" style="background:#6366f1"></span>Intuit Backend / AI</span>
+      <span class="item"><span class="swatch" style="background:#6366f1"></span>Acme Corp Backend / AI</span>
       <span class="item"><span class="swatch" style="background:#d13755"></span>Conversations v1</span>
       <span class="item"><span class="swatch" style="background:#f59e0b"></span>Admin (Chat SDK)</span>
     </div>
@@ -749,7 +749,7 @@ function fmtInt(n) { return n.toLocaleString('en-US'); }
 const LANES = [
   { id: 'field',   title: 'Field Tech',         sub: 'Mike · SMS',        color: '#3b82f6', x: 0 },
   { id: 'v2',      title: 'Conversations v2',   sub: 'Orchestrator · Source of Truth', color: '#f22f46', x: 1 },
-  { id: 'backend', title: 'Intuit Backend',     sub: 'QB AI Agent',       color: '#6366f1', x: 2 },
+  { id: 'backend', title: 'Acme Corp Backend',     sub: 'QB AI Agent',       color: '#6366f1', x: 2 },
   { id: 'v1',      title: 'Conversations v1',   sub: 'Classic (Chat)',    color: '#d13755', x: 3 },
   { id: 'admin',   title: 'Admin',              sub: 'Sarah · Chat SDK',  color: '#f59e0b', x: 4 },
 ];
@@ -816,7 +816,7 @@ const COMM_ENTRIES = [
       "sid":                    "IM_a5",
       "conversation_sid":       "${CONVERSATION_SID}",
       "index":                  4,
-      "author":                 "sarah.jenkins@intuit.com",
+      "author":                 "sarah.jenkins@acmecorp.com",
       "participant_identity":   "admin.sarah",
       "channel":                "chat",
       "body":                   "I ordered it. Let me them know it will arrive in 3 weeks.",
@@ -876,7 +876,7 @@ const STEPS = [
     label: 'Webhook: Inbound Message',
     ownerId: 'v2',
     title: 'Orchestrator fires the Inbound Message Status Callback',
-    desc: 'v2 notifies the Intuit backend that a new inbound message landed on this conversation. The backend uses this signal to refresh state and decide how the AI Agent should respond.',
+    desc: 'v2 notifies the Acme Corp backend that a new inbound message landed on this conversation. The backend uses this signal to refresh state and decide how the AI Agent should respond.',
     product: 'Conversations v2',
     method: 'Webhook',
     endpoint: 'POST {your-backend}/webhooks/orchestrator/inbound',
@@ -1043,7 +1043,7 @@ const STEPS = [
     method: 'POST',
     endpoint: 'POST /v1/Services/{ServiceSid}/Conversations/{ConversationSid}/Messages',
     payload: `{
-  "Author": "sarah.jenkins@intuit.com",
+  "Author": "sarah.jenkins@acmecorp.com",
   "Body":   "I ordered it. Let me them know it will arrive in 3 weeks."
 }`,
   },
@@ -1088,11 +1088,11 @@ const STEPS = [
 /* Owner metadata (drives details panel avatar/name) */
 const OWNERS = {
   field:   { name: 'Mike Miller',      role: 'Field Tech · SMS',                 color: '#3b82f6', initials: 'MM' },
-  ai:      { name: 'QB AI Agent',      role: 'Intuit Backend · authored reply',  color: '#10b981', initials: 'QB' },
+  ai:      { name: 'QB AI Agent',      role: 'Acme Corp Backend · authored reply',  color: '#10b981', initials: 'QB' },
   admin:   { name: 'Sarah Jenkins',    role: 'Admin · Chat SDK',                 color: '#f59e0b', initials: 'SJ' },
   v2:      { name: 'Conversations v2', role: 'Orchestrator (source of truth)',   color: '#f22f46', initials: 'v2' },
   v1:      { name: 'Conversations v1', role: 'Classic (bridged to v2)',          color: '#d13755', initials: 'v1' },
-  backend: { name: 'Intuit Backend',   role: 'Reads & writes via Twilio APIs',   color: '#6366f1', initials: 'IB' },
+  backend: { name: 'Acme Corp Backend',   role: 'Reads & writes via Twilio APIs',   color: '#6366f1', initials: 'IB' },
 };
 
 /* ---------------------------------------------------------------
